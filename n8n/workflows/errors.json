@@ -12,7 +12,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const convexBaseUrl = ($env.CONVEX_SITE_URL || 'http://host.docker.internal:3211').replace(/\\/+$/, '');\nconst path = '/api/n8n/errors';\nconst outTimestamp = String(Math.floor(Date.now() / 1000));\n\nconst item = $input.first()?.json || {};\nconst workflowName = item.workflow?.name || 'unknown-n8n-workflow';\nconst executionId = item.execution?.id ? String(item.execution.id) : String(Date.now());\nconst errorMessage =\n  item.execution?.error?.message ||\n  item.workflow?.error?.message ||\n  'Unhandled n8n workflow execution error';\n\nconst outRawBody = JSON.stringify({\n  workflowName,\n  executionId,\n  errorMessage,\n});\n\nreturn [\n  {\n    json: {\n      convexBaseUrl,\n      path,\n      outTimestamp,\n      outRawBody,\n      outCanonical: `${outTimestamp}.POST.${path}.${outRawBody}`,\n    },\n  },\n];"
+        "jsCode": "const convexBaseUrl = 'http://host.docker.internal:3211';\nconst path = '/api/n8n/errors';\nconst outTimestamp = String(Math.floor(Date.now() / 1000));\n\nconst item = $input.first()?.json || {};\nconst workflowName = item.workflow?.name || 'unknown-n8n-workflow';\nconst executionId = item.execution?.id ? String(item.execution.id) : String(Date.now());\nconst errorMessage =\n  item.execution?.error?.message ||\n  item.workflow?.error?.message ||\n  'Unhandled n8n workflow execution error';\n\nconst outRawBody = JSON.stringify({\n  workflowName,\n  executionId,\n  errorMessage,\n});\n\nreturn [\n  {\n    json: {\n      convexBaseUrl,\n      path,\n      outTimestamp,\n      outRawBody,\n      outCanonical: `${outTimestamp}.POST.${path}.${outRawBody}`,\n    },\n  },\n];"
       },
       "id": "err-prep-2",
       "name": "Build Error Payload",
@@ -69,7 +69,10 @@
       "name": "Report Error to Convex",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
-      "position": [940, 300]
+      "position": [940, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     }
   ],
   "connections": {

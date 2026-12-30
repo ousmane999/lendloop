@@ -445,23 +445,46 @@ describe("Phase 6 — Overdue Reminders, Double-Reminder Prevention, Data Minimi
   });
 });
 
-describe("Phase 6 — n8n Workflow JSON Exports Audit", () => {
-  it("contains zero hardcoded secrets, enforces responseNode + rawBody on notify, and wires errors.json as errorWorkflow", () => {
+describe("Phase 6 — n8n Workflow JSON Exports & Docker Hardening Audit", () => {
+  it("pins n8n image version, blocks env access in Code nodes, enables HTTP retries, masks logged emails, and surfaces status-write errors", () => {
     const workflowsDir = path.resolve(__dirname, "../n8n/workflows");
+    const composeRaw = fs.readFileSync(
+      path.resolve(__dirname, "../n8n/docker-compose.yml"),
+      "utf8",
+    );
+
+    // Docker image pinned to exact tested version & Code nodes isolated from N8N_ENCRYPTION_KEY / $env
+    expect(composeRaw).toContain("image: docker.n8n.io/n8nio/n8n:3.7.6");
+    expect(composeRaw).not.toContain("n8n:latest");
+    expect(composeRaw).toContain("N8N_BLOCK_ENV_ACCESS_IN_NODE=true");
+    expect(composeRaw).not.toContain("N8N_BLOCK_ENV_ACCESS_IN_NODE=false");
+
+    type WorkflowNode = {
+      name: string;
+      type: string;
+      retryOnFail?: boolean;
+      maxTries?: number;
+      waitBetweenTries?: number;
+      onError?: string;
+      parameters?: Record<string, unknown>;
+      credentials?: { crypto?: { id: string; name: string } };
+    };
+
     const errorsWf = JSON.parse(
       fs.readFileSync(path.join(workflowsDir, "errors.json"), "utf8"),
-    ) as { id: string; nodes: Array<{ type: string }> };
+    ) as { id: string; nodes: WorkflowNode[] };
     const notifyWf = JSON.parse(
       fs.readFileSync(path.join(workflowsDir, "notify.json"), "utf8"),
     ) as {
       settings?: { errorWorkflow?: string };
-      nodes: Array<{ type: string; parameters?: Record<string, unknown> }>;
+      nodes: WorkflowNode[];
     };
     const overdueWf = JSON.parse(
       fs.readFileSync(path.join(workflowsDir, "overdue.json"), "utf8"),
     ) as {
       settings?: { errorWorkflow?: string };
-      nodes: Array<{ type: string; parameters?: Record<string, unknown> }>;
+      nodes: WorkflowNode[];
+      connections?: Record<string, { main?: Array<Array<{ node: string }>> }>;
     };
 
     expect(errorsWf.id).toBe("lendloopErrorsWf");
@@ -472,7 +495,43 @@ describe("Phase 6 — n8n Workflow JSON Exports Audit", () => {
     expect(webhookNode?.parameters?.responseMode).toBe("responseNode");
     expect((webhookNode?.parameters?.options as { rawBody?: boolean })?.rawBody).toBe(true);
 
-    // Ensure no secret, test backdoor, or personal data exists in any exported JSON or automation.ts
+    // Every HTTP Request node in overdue.json and errors.json has retryOnFail enabled
+    const httpNodes = [...overdueWf.nodes, ...errorsWf.nodes].filter(
+      (n) => n.type === "n8n-nodes-base.httpRequest",
+    );
+    expect(httpNodes.length).toBe(4);
+    for (const httpNode of httpNodes) {
+      expect(httpNode.retryOnFail).toBe(true);
+      expect(httpNode.maxTries).toBeGreaterThanOrEqual(2);
+      expect(httpNode.waitBetweenTries).toBeGreaterThan(0);
+    }
+
+    // overdue.json continues across per-item status writes and asserts failures at the end
+    const statusWriteNode = overdueWf.nodes.find(
+      (n) => n.name === "POST Reminder Status to Convex",
+    );
+    expect(statusWriteNode?.onError).toBe("continueRegularOutput");
+    const assertWritesNode = overdueWf.nodes.find(
+      (n) => n.name === "Assert All Status Writes Succeeded",
+    );
+    expect(assertWritesNode?.type).toBe("n8n-nodes-base.code");
+    expect(overdueWf.connections?.["POST Reminder Status to Convex"]?.main?.[0]?.[0]?.node).toBe(
+      "Assert All Status Writes Succeeded",
+    );
+
+    // Simulated console logs mask email addresses in both notify.json and overdue.json
+    const notifySendCode = String(
+      notifyWf.nodes.find((n) => n.name === "Send Notification & Prepare Confirm")?.parameters
+        ?.jsCode ?? "",
+    );
+    const overdueSendCode = String(
+      overdueWf.nodes.find((n) => n.name === "Send Reminders (Isolated Per Loan)")?.parameters
+        ?.jsCode ?? "",
+    );
+    expect(notifySendCode).toContain("maskEmail(");
+    expect(overdueSendCode).toContain("maskEmail(");
+
+    // Ensure no secret, $env dependency, test backdoor, or personal data exists in any exported JSON or automation.ts
     const automationSrc = fs.readFileSync(
       path.resolve(__dirname, "../convex/automation.ts"),
       "utf8",
@@ -487,9 +546,11 @@ describe("Phase 6 — n8n Workflow JSON Exports Audit", () => {
       expect(raw).not.toMatch(/sk_test_|sk_live_/i);
       expect(raw).not.toMatch(/FAIL_NOTIFY|FAIL_REMINDER/);
       expect(raw).not.toMatch(/@gmail\.com|@outlook\.com/i);
+      expect(raw).not.toContain("$env");
+      expect(raw).not.toContain("process.env");
 
       const parsed = JSON.parse(raw) as {
-        nodes: Array<{ credentials?: { crypto?: { id: string; name: string } } }>;
+        nodes: WorkflowNode[];
       };
       for (const node of parsed.nodes) {
         if (node.credentials?.crypto) {

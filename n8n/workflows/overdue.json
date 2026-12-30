@@ -21,7 +21,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const convexBaseUrl = ($env.CONVEX_SITE_URL || 'http://host.docker.internal:3211').replace(/\\/+$/, '');\nconst path = '/api/n8n/loans/overdue';\nconst outTimestamp = String(Math.floor(Date.now() / 1000));\n\nreturn [\n  {\n    json: {\n      convexBaseUrl,\n      path,\n      outTimestamp,\n      outCanonical: `${outTimestamp}.GET.${path}.`,\n    },\n  },\n];"
+        "jsCode": "const convexBaseUrl = 'http://host.docker.internal:3211';\nconst path = '/api/n8n/loans/overdue';\nconst outTimestamp = String(Math.floor(Date.now() / 1000));\n\nreturn [\n  {\n    json: {\n      convexBaseUrl,\n      path,\n      outTimestamp,\n      outCanonical: `${outTimestamp}.GET.${path}.`,\n    },\n  },\n];"
       },
       "id": "overdue-prep-get-2",
       "name": "Prepare Overdue Fetch",
@@ -74,11 +74,14 @@
       "name": "GET Overdue Loans",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
-      "position": [840, 300]
+      "position": [840, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
-        "jsCode": "const convexBaseUrl = ($env.CONVEX_SITE_URL || 'http://host.docker.internal:3211').replace(/\\/+$/, '');\nconst response = $input.first()?.json || {};\nconst loans = Array.isArray(response.loans) ? response.loans : [];\n\nif (loans.length === 0) {\n  return [];\n}\n\nconst path = '/api/n8n/events/reserve';\nconst outTimestamp = String(Math.floor(Date.now() / 1000));\n\nreturn loans.map((loan) => {\n  const outRawBody = JSON.stringify({\n    eventKey: loan.eventKey,\n    type: 'reminder',\n    loanId: loan.loanId,\n  });\n  return {\n    json: {\n      loan,\n      convexBaseUrl,\n      path,\n      outTimestamp,\n      outRawBody,\n      outCanonical: `${outTimestamp}.POST.${path}.${outRawBody}`,\n    },\n  };\n});"
+        "jsCode": "const convexBaseUrl = 'http://host.docker.internal:3211';\nconst response = $input.first()?.json || {};\nconst loans = Array.isArray(response.loans) ? response.loans : [];\n\nif (loans.length === 0) {\n  return [];\n}\n\nconst path = '/api/n8n/events/reserve';\nconst outTimestamp = String(Math.floor(Date.now() / 1000));\n\nreturn loans.map((loan) => {\n  const outRawBody = JSON.stringify({\n    eventKey: loan.eventKey,\n    type: 'reminder',\n    loanId: loan.loanId,\n  });\n  return {\n    json: {\n      loan,\n      convexBaseUrl,\n      path,\n      outTimestamp,\n      outRawBody,\n      outCanonical: `${outTimestamp}.POST.${path}.${outRawBody}`,\n    },\n  };\n});"
       },
       "id": "overdue-expand-5",
       "name": "Expand Overdue Reminders",
@@ -136,11 +139,14 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [1500, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
       "onError": "continueRegularOutput"
     },
     {
       "parameters": {
-        "jsCode": "// Process every overdue reminder independently so one failure NEVER blocks the remaining loans.\nconst reserveItems = $input.all();\nconst sourceItems = $('Expand Overdue Reminders').all();\nconst convexBaseUrl = ($env.CONVEX_SITE_URL || 'http://host.docker.internal:3211').replace(/\\/+$/, '');\n\nconst results = [];\n\nfor (let i = 0; i < reserveItems.length; i++) {\n  const resJson = reserveItems[i]?.json || {};\n  const loan = sourceItems[i]?.json?.loan;\n  if (!loan) continue;\n\n  // 1. If the reserve HTTP request itself failed for this single item, report it to /api/n8n/errors without stopping others\n  if (resJson.error) {\n    const errPath = '/api/n8n/errors';\n    const ts = String(Math.floor(Date.now() / 1000));\n    const errMsg = typeof resJson.error === 'string' ? resJson.error : (resJson.error.message || 'Failed to reserve overdue reminder');\n    const raw = JSON.stringify({\n      workflowName: 'LendLoop - Daily Overdue Reminders',\n      executionId: `${$execution.id}-item-${i}`,\n      errorMessage: `Loan ${loan.loanId}: ${errMsg}`,\n      loanId: loan.loanId,\n    });\n    results.push({\n      json: {\n        convexBaseUrl,\n        path: errPath,\n        outTimestamp: ts,\n        outRawBody: raw,\n        outCanonical: `${ts}.POST.${errPath}.${raw}`,\n      },\n    });\n    continue;\n  }\n\n  // 2. Duplicate / already sent today -> skip silently (idempotent)\n  if (!resJson.shouldSend) {\n    continue;\n  }\n\n  // 3. Lease acquired -> try sending the reminder; catch per-item failures and record `failed` in Convex\n  const completePath = '/api/n8n/events/complete';\n  const ts = String(Math.floor(Date.now() / 1000));\n  let outRawBody;\n\n  try {\n    const firstName = loan.recipient?.firstName || 'Neighbor';\n    const email = loan.recipient?.email || 'no-email-configured';\n    console.log(\n      `[LendLoop Overdue] Simulated reminder -> To: ${firstName} <${email}> | Tool: ${loan.toolName} | Due: ${loan.endDate} | Key: ${loan.eventKey}`\n    );\n    outRawBody = JSON.stringify({\n      eventKey: loan.eventKey,\n      outcome: 'sent',\n    });\n  } catch (err) {\n    const message = err instanceof Error ? err.message : String(err);\n    console.error(`[LendLoop Overdue] Item failure on ${loan.eventKey}: ${message}`);\n    outRawBody = JSON.stringify({\n      eventKey: loan.eventKey,\n      outcome: 'failed',\n      error: message,\n    });\n  }\n\n  results.push({\n    json: {\n      convexBaseUrl,\n      path: completePath,\n      outTimestamp: ts,\n      outRawBody,\n      outCanonical: `${ts}.POST.${completePath}.${outRawBody}`,\n    },\n  });\n}\n\nreturn results;"
+        "jsCode": "// Process every overdue reminder independently so one failure NEVER blocks the remaining loans.\nconst maskEmail = (raw) => {\n  if (!raw || typeof raw !== 'string') return 'no-email-configured';\n  const trimmed = raw.trim();\n  const atIdx = trimmed.indexOf('@');\n  if (atIdx <= 0 || atIdx === trimmed.length - 1) return '***';\n  const local = trimmed.slice(0, atIdx);\n  const domain = trimmed.slice(atIdx + 1);\n  return `${local[0]}***@${domain}`;\n};\n\nconst reserveItems = $input.all();\nconst sourceItems = $('Expand Overdue Reminders').all();\nconst convexBaseUrl = 'http://host.docker.internal:3211';\n\nconst results = [];\n\nfor (let i = 0; i < reserveItems.length; i++) {\n  const resJson = reserveItems[i]?.json || {};\n  const loan = sourceItems[i]?.json?.loan;\n  if (!loan) continue;\n\n  // 1. If the reserve HTTP request itself failed for this single item, report it to /api/n8n/errors without stopping others\n  if (resJson.error) {\n    const errPath = '/api/n8n/errors';\n    const ts = String(Math.floor(Date.now() / 1000));\n    const errMsg = typeof resJson.error === 'string' ? resJson.error : (resJson.error.message || 'Failed to reserve overdue reminder');\n    const raw = JSON.stringify({\n      workflowName: 'LendLoop - Daily Overdue Reminders',\n      executionId: `${$execution.id}-item-${i}`,\n      errorMessage: `Loan ${loan.loanId}: ${errMsg}`,\n      loanId: loan.loanId,\n    });\n    results.push({\n      json: {\n        loanId: loan.loanId,\n        eventKey: loan.eventKey,\n        convexBaseUrl,\n        path: errPath,\n        outTimestamp: ts,\n        outRawBody: raw,\n        outCanonical: `${ts}.POST.${errPath}.${raw}`,\n      },\n    });\n    continue;\n  }\n\n  // 2. Duplicate / already sent today -> skip silently (idempotent)\n  if (!resJson.shouldSend) {\n    continue;\n  }\n\n  // 3. Lease acquired -> try sending the reminder; catch per-item failures and record `failed` in Convex\n  const completePath = '/api/n8n/events/complete';\n  const ts = String(Math.floor(Date.now() / 1000));\n  let outRawBody;\n\n  try {\n    const firstName = loan.recipient?.firstName || 'Neighbor';\n    const maskedEmail = maskEmail(loan.recipient?.email);\n    console.log(\n      `[LendLoop Overdue] Simulated reminder -> To: ${firstName} <${maskedEmail}> | Tool: ${loan.toolName} | Due: ${loan.endDate} | Key: ${loan.eventKey}`\n    );\n    outRawBody = JSON.stringify({\n      eventKey: loan.eventKey,\n      outcome: 'sent',\n    });\n  } catch (err) {\n    const message = err instanceof Error ? err.message : String(err);\n    console.error(`[LendLoop Overdue] Item failure on ${loan.eventKey}: ${message}`);\n    outRawBody = JSON.stringify({\n      eventKey: loan.eventKey,\n      outcome: 'failed',\n      error: message,\n    });\n  }\n\n  results.push({\n    json: {\n      loanId: loan.loanId,\n      eventKey: loan.eventKey,\n      convexBaseUrl,\n      path: completePath,\n      outTimestamp: ts,\n      outRawBody,\n      outCanonical: `${ts}.POST.${completePath}.${outRawBody}`,\n    },\n  });\n}\n\nreturn results;"
       },
       "id": "overdue-send-isolated-8",
       "name": "Send Reminders (Isolated Per Loan)",
@@ -198,7 +204,20 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [2160, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
       "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verify every status write after the full batch completes so one failed write never blocks healthy loans,\n// yet still fails the workflow execution and reports to /api/n8n/errors via lendloopErrorsWf.\nconst writeOutcomes = $input.all();\nconst signedInputs = $('Sign Reminder Status Write').all();\nconst failures = [];\n\nfor (let i = 0; i < writeOutcomes.length; i++) {\n  const res = writeOutcomes[i]?.json || {};\n  const src = signedInputs[i]?.json || {};\n  const key = src.eventKey || src.loanId || `item-${i}`;\n\n  if (res.error) {\n    const errMsg =\n      typeof res.error === 'string'\n        ? res.error\n        : res.error.message || JSON.stringify(res.error);\n    failures.push(`${key}: ${errMsg}`);\n    continue;\n  }\n\n  const expectedComplete = src.path === '/api/n8n/events/complete';\n  const expectedErrorLog = src.path === '/api/n8n/errors';\n  if ((expectedComplete && !res.status) || (expectedErrorLog && !res.recorded)) {\n    failures.push(`${key}: unexpected Convex response (${JSON.stringify(res)})`);\n  }\n}\n\nif (failures.length > 0) {\n  throw new Error(\n    `Overdue reminder status write failed for ${failures.length} item(s): ${failures.join('; ')}`\n  );\n}\n\nreturn writeOutcomes;"
+      },
+      "id": "overdue-assert-writes-11",
+      "name": "Assert All Status Writes Succeeded",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2380, 300]
     }
   ],
   "connections": {
@@ -295,6 +314,17 @@
         [
           {
             "node": "POST Reminder Status to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST Reminder Status to Convex": {
+      "main": [
+        [
+          {
+            "node": "Assert All Status Writes Succeeded",
             "type": "main",
             "index": 0
           }
