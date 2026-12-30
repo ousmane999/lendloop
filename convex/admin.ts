@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireAdmin, toPublicUserSummary } from "./lib/auth";
 import { todayUtc } from "./lib/dates";
@@ -21,7 +21,7 @@ export const removeTool = mutation({
     const tool = await ctx.db.get(args.toolId);
 
     if (!tool) {
-      throw new Error("Tool not found.");
+      throw new ConvexError("Tool not found.");
     }
     if (tool.removedAt !== undefined) {
       return {
@@ -86,7 +86,7 @@ export const setTrusted = mutation({
     const targetUser = await ctx.db.get(args.userId);
 
     if (!targetUser) {
-      throw new Error("Target user not found.");
+      throw new ConvexError("Target user not found.");
     }
 
     await ctx.db.patch(targetUser._id, {

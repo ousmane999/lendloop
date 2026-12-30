@@ -1,24 +1,25 @@
 import { defineSchema, defineTable } from "convex/server";
-import { v } from "convex/values";
+import { v, type VLiteral, type VUnion } from "convex/values";
+import { TOOL_CATEGORIES, TOOL_CONDITIONS } from "./lib/toolConstants";
+
+/**
+ * Builds a `v.union(v.literal(...), ...)` validator from a readonly list of strings,
+ * so allowed values are declared once (see convex/lib/toolConstants.ts).
+ */
+function literalUnion<const T extends readonly [string, string, ...string[]]>(values: T) {
+  const members = values.map((value) => v.literal(value));
+  return v.union(...(members as unknown as VLiteral<T[number]>[])) as unknown as VUnion<
+    T[number],
+    VLiteral<T[number]>[],
+    "required"
+  >;
+}
 
 export const userRoleValidator = v.union(v.literal("user"), v.literal("admin"));
 
-export const toolCategoryValidator = v.union(
-  v.literal("Power Tools"),
-  v.literal("Hand Tools"),
-  v.literal("Gardening"),
-  v.literal("Ladders & Access"),
-  v.literal("Cleaning"),
-  v.literal("Automotive"),
-  v.literal("Painting"),
-  v.literal("Other"),
-);
+export const toolCategoryValidator = literalUnion(TOOL_CATEGORIES);
 
-export const toolConditionValidator = v.union(
-  v.literal("New"),
-  v.literal("Good"),
-  v.literal("Fair"),
-);
+export const toolConditionValidator = literalUnion(TOOL_CONDITIONS);
 
 export const loanStatusValidator = v.union(
   v.literal("pending"),

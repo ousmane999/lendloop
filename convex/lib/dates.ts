@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 const ISO_DATE_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /**
@@ -48,21 +49,21 @@ export function validateLoanDateRange(
   today: string = todayUtc(),
 ): void {
   if (!isValidIsoDate(startDate)) {
-    throw new Error("Invalid startDate: expected a valid UTC date in YYYY-MM-DD format.");
+    throw new ConvexError("Invalid startDate: expected a valid UTC date in YYYY-MM-DD format.");
   }
   if (!isValidIsoDate(endDate)) {
-    throw new Error("Invalid endDate: expected a valid UTC date in YYYY-MM-DD format.");
+    throw new ConvexError("Invalid endDate: expected a valid UTC date in YYYY-MM-DD format.");
   }
   if (!isValidIsoDate(today)) {
-    throw new Error("Invalid reference today date: expected YYYY-MM-DD.");
+    throw new ConvexError("Invalid reference today date: expected YYYY-MM-DD.");
   }
 
   if (startDate < today) {
-    throw new Error("Invalid startDate: loan cannot start in the past (UTC).");
+    throw new ConvexError("Invalid startDate: loan cannot start in the past (UTC).");
   }
 
   if (endDate < startDate) {
-    throw new Error("Invalid date range: endDate cannot be earlier than startDate.");
+    throw new ConvexError("Invalid date range: endDate cannot be earlier than startDate.");
   }
 }
 

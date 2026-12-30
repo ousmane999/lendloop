@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import type { UserIdentity } from "convex/server";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -28,7 +29,7 @@ export function toPublicUserSummary(user: Doc<"users">): PublicUserSummary {
 export async function requireIdentity(ctx: AuthCtx): Promise<UserIdentity> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) {
-    throw new Error("Unauthorized: valid authentication token required.");
+    throw new ConvexError("Unauthorized: valid authentication token required.");
   }
   return identity;
 }
@@ -61,7 +62,7 @@ export async function requireCurrentUser(ctx: AuthCtx): Promise<Doc<"users">> {
     .unique();
 
   if (!user) {
-    throw new Error("Unauthorized: user profile not initialized. Call users.store first.");
+    throw new ConvexError("Unauthorized: user profile not initialized. Call users.store first.");
   }
 
   return user;
@@ -74,7 +75,7 @@ export async function requireCurrentUser(ctx: AuthCtx): Promise<Doc<"users">> {
 export async function requireAdmin(ctx: AuthCtx): Promise<Doc<"users">> {
   const user = await requireCurrentUser(ctx);
   if (user.role !== "admin") {
-    throw new Error("Forbidden: administrator privileges required.");
+    throw new ConvexError("Forbidden: administrator privileges required.");
   }
   return user;
 }
@@ -84,7 +85,7 @@ export async function requireAdmin(ctx: AuthCtx): Promise<Doc<"users">> {
  */
 export function assertToolOwner(tool: Doc<"tools">, caller: Doc<"users">): void {
   if (tool.ownerId !== caller._id) {
-    throw new Error("Forbidden: only the tool owner can perform this action.");
+    throw new ConvexError("Forbidden: only the tool owner can perform this action.");
   }
 }
 
@@ -93,7 +94,7 @@ export function assertToolOwner(tool: Doc<"tools">, caller: Doc<"users">): void 
  */
 export function assertLoanOwner(loan: Doc<"loans">, caller: Doc<"users">): void {
   if (loan.ownerId !== caller._id) {
-    throw new Error("Forbidden: only the tool owner can manage this loan.");
+    throw new ConvexError("Forbidden: only the tool owner can manage this loan.");
   }
 }
 
@@ -102,6 +103,6 @@ export function assertLoanOwner(loan: Doc<"loans">, caller: Doc<"users">): void 
  */
 export function assertLoanBorrower(loan: Doc<"loans">, caller: Doc<"users">): void {
   if (loan.borrowerId !== caller._id) {
-    throw new Error("Forbidden: only the borrower can perform this action.");
+    throw new ConvexError("Forbidden: only the borrower can perform this action.");
   }
 }

@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { getOptionalCurrentUser, requireIdentity } from "./lib/auth";
 import {
@@ -123,7 +123,7 @@ export const bootstrapAdmin = internalMutation({
       .unique();
 
     if (!user) {
-      throw new Error(
+      throw new ConvexError(
         `User with clerkId '${clerkId}' not found. Sign in to the app once so users.store creates the profile first.`,
       );
     }

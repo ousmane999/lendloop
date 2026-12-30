@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { Show, SignInButton, SignUpButton, UserButton } from "@clerk/nextjs";
+import { QueryErrorBoundary } from "@/components/ui/QueryErrorBoundary";
+import { PublicToolsDirectory } from "@/features/tools/PublicToolsDirectory";
 
 export default function PublicHomePage() {
   return (
@@ -76,16 +78,16 @@ export default function PublicHomePage() {
           </div>
         </div>
 
-        <section className="mt-16 rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-slate-900">Available Tools Preview</h2>
-            <span className="text-xs font-medium text-slate-500">
-              Public directory (Phase 3 will wire live tools.listPublic)
-            </span>
-          </div>
-          <p className="mt-2 text-sm text-slate-600">
-            Visitors can view tool names and categories here before signing in to request a loan.
+        <section className="mt-16" aria-labelledby="available-tools-heading">
+          <h2 id="available-tools-heading" className="text-lg font-semibold text-slate-900">
+            Available tools
+          </h2>
+          <p className="mb-4 mt-1 text-sm text-slate-600">
+            Sign in to see details, request a loan, or list your own tools.
           </p>
+          <QueryErrorBoundary>
+            <PublicToolsDirectory />
+          </QueryErrorBoundary>
         </section>
       </main>
     </div>

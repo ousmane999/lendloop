@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
@@ -114,7 +114,7 @@ export const request = mutation({
     const tool = await ctx.db.get(args.toolId);
 
     if (!tool || tool.removedAt !== undefined) {
-      throw new Error("Tool not found or is no longer available for borrowing.");
+      throw new ConvexError("Tool not found or is no longer available for borrowing.");
     }
 
     assertNotOwnTool(tool.ownerId, borrower._id);
@@ -153,7 +153,7 @@ export const approve = mutation({
     const loan = await ctx.db.get(args.loanId);
 
     if (!loan) {
-      throw new Error("Loan not found.");
+      throw new ConvexError("Loan not found.");
     }
 
     assertLoanOwner(loan, caller);
@@ -161,7 +161,7 @@ export const approve = mutation({
 
     const tool = await ctx.db.get(loan.toolId);
     if (!tool || tool.removedAt !== undefined) {
-      throw new Error("Cannot approve loan: the tool listing has been removed.");
+      throw new ConvexError("Cannot approve loan: the tool listing has been removed.");
     }
 
     await assertNoApprovedLoanOverlap(ctx, loan.toolId, loan.startDate, loan.endDate, {
@@ -194,7 +194,7 @@ export const decline = mutation({
     const loan = await ctx.db.get(args.loanId);
 
     if (!loan) {
-      throw new Error("Loan not found.");
+      throw new ConvexError("Loan not found.");
     }
 
     assertLoanOwner(loan, caller);
@@ -228,7 +228,7 @@ export const markReturned = mutation({
     const loan = await ctx.db.get(args.loanId);
 
     if (!loan) {
-      throw new Error("Loan not found.");
+      throw new ConvexError("Loan not found.");
     }
 
     assertLoanOwner(loan, caller);
@@ -236,7 +236,7 @@ export const markReturned = mutation({
 
     const today = todayUtc();
     if (loan.startDate > today) {
-      throw new Error(`Cannot mark loan returned before its start date (${loan.startDate}).`);
+      throw new ConvexError(`Cannot mark loan returned before its start date (${loan.startDate}).`);
     }
 
     const now = Date.now();
@@ -269,7 +269,7 @@ export const cancel = mutation({
     const loan = await ctx.db.get(args.loanId);
 
     if (!loan) {
-      throw new Error("Loan not found.");
+      throw new ConvexError("Loan not found.");
     }
 
     assertLoanBorrower(loan, caller);

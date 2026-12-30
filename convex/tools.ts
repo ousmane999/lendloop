@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
@@ -9,9 +9,9 @@ import {
   cancelPendingLoansForRemovedTool,
   computeIsToolAvailable,
   recordAuditLog,
-  TEXT_LIMITS,
   validateBoundedText,
 } from "./lib/rules";
+import { TOOL_LIMITS } from "./lib/toolConstants";
 import { toolCategoryValidator, toolConditionValidator } from "./schema";
 
 async function loadLoansByTool(ctx: QueryCtx, toolId: Doc<"tools">["_id"]) {
@@ -158,12 +158,12 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const name = validateBoundedText(args.name, "tool name", {
-      minLength: 2,
-      maxLength: TEXT_LIMITS.TOOL_NAME_MAX,
+      minLength: TOOL_LIMITS.NAME_MIN,
+      maxLength: TOOL_LIMITS.NAME_MAX,
     });
     const description = validateBoundedText(args.description, "tool description", {
-      minLength: 2,
-      maxLength: TEXT_LIMITS.TOOL_DESCRIPTION_MAX,
+      minLength: TOOL_LIMITS.DESCRIPTION_MIN,
+      maxLength: TOOL_LIMITS.DESCRIPTION_MAX,
     });
 
     const caller = await requireCurrentUser(ctx);
@@ -201,19 +201,19 @@ export const update = mutation({
   },
   handler: async (ctx, args) => {
     const name = validateBoundedText(args.name, "tool name", {
-      minLength: 2,
-      maxLength: TEXT_LIMITS.TOOL_NAME_MAX,
+      minLength: TOOL_LIMITS.NAME_MIN,
+      maxLength: TOOL_LIMITS.NAME_MAX,
     });
     const description = validateBoundedText(args.description, "tool description", {
-      minLength: 2,
-      maxLength: TEXT_LIMITS.TOOL_DESCRIPTION_MAX,
+      minLength: TOOL_LIMITS.DESCRIPTION_MIN,
+      maxLength: TOOL_LIMITS.DESCRIPTION_MAX,
     });
 
     const caller = await requireCurrentUser(ctx);
     const tool = await ctx.db.get(args.toolId);
 
     if (!tool || tool.removedAt !== undefined) {
-      throw new Error("Tool not found or has already been removed.");
+      throw new ConvexError("Tool not found or has already been removed.");
     }
 
     assertToolOwner(tool, caller);
@@ -252,7 +252,7 @@ export const remove = mutation({
     const tool = await ctx.db.get(args.toolId);
 
     if (!tool || tool.removedAt !== undefined) {
-      throw new Error("Tool not found or has already been removed.");
+      throw new ConvexError("Tool not found or has already been removed.");
     }
 
     assertToolOwner(tool, caller);

@@ -1,6 +1,8 @@
+import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { doDateRangesOverlap, todayUtc } from "./dates";
+import { TOOL_LIMITS } from "./toolConstants";
 
 type DbReadCtx = Pick<QueryCtx, "db">;
 type DbWriteCtx = Pick<MutationCtx, "db">;
@@ -8,8 +10,8 @@ type DbWriteCtx = Pick<MutationCtx, "db">;
 export const TEXT_LIMITS = {
   USER_NAME_MAX: 100,
   USER_EMAIL_MAX: 254,
-  TOOL_NAME_MAX: 80,
-  TOOL_DESCRIPTION_MAX: 600,
+  TOOL_NAME_MAX: TOOL_LIMITS.NAME_MAX,
+  TOOL_DESCRIPTION_MAX: TOOL_LIMITS.DESCRIPTION_MAX,
   AUTOMATION_ERROR_MAX: 500,
 } as const;
 
@@ -27,10 +29,12 @@ export function validateBoundedText(
   const minLength = options.minLength ?? 1;
 
   if (trimmed.length < minLength) {
-    throw new Error(`Invalid ${fieldLabel}: must contain at least ${minLength} character(s).`);
+    throw new ConvexError(
+      `Invalid ${fieldLabel}: must contain at least ${minLength} character(s).`,
+    );
   }
   if (trimmed.length > options.maxLength) {
-    throw new Error(
+    throw new ConvexError(
       `Invalid ${fieldLabel}: must not exceed ${options.maxLength} characters (received ${trimmed.length}).`,
     );
   }
@@ -61,7 +65,7 @@ export function normalizeOptionalEmail(rawEmail: string | undefined | null): str
  */
 export function assertNotOwnTool(toolOwnerId: Id<"users">, borrowerId: Id<"users">): void {
   if (toolOwnerId === borrowerId) {
-    throw new Error("Invalid loan request: you cannot borrow your own tool.");
+    throw new ConvexError("Invalid loan request: you cannot borrow your own tool.");
   }
 }
 
@@ -118,7 +122,7 @@ export async function assertNoApprovedLoanOverlap(
 
     // Standard calendar range overlap between two approved loans
     if (doDateRangesOverlap(startDate, endDate, loan.startDate, loan.endDate)) {
-      throw new Error(
+      throw new ConvexError(
         `Date conflict: this tool already has an approved loan from ${loan.startDate} to ${loan.endDate}.`,
       );
     }
@@ -126,7 +130,7 @@ export async function assertNoApprovedLoanOverlap(
     // Overdue unreturned protection: if the tool is currently overdue (endDate < today) and still approved,
     // any loan starting today is blocked because the physical tool has not been returned yet.
     if (loan.endDate < today && startDate <= today) {
-      throw new Error("Tool unavailable: an overdue loan has not been returned yet.");
+      throw new ConvexError("Tool unavailable: an overdue loan has not been returned yet.");
     }
   }
 }
@@ -154,7 +158,7 @@ export function assertAllowedLoanTransition(
 ): void {
   const allowed = ALLOWED_LOAN_TRANSITIONS[currentStatus];
   if (!allowed.includes(nextStatus)) {
-    throw new Error(
+    throw new ConvexError(
       `Invalid loan status transition: cannot move loan from '${currentStatus}' to '${nextStatus}'.`,
     );
   }
@@ -172,7 +176,7 @@ export async function assertOwnerCanRemoveTool(ctx: DbReadCtx, toolId: Id<"tools
 
   const hasActiveApprovedLoan = loans.some((loan) => loan.status === "approved");
   if (hasActiveApprovedLoan) {
-    throw new Error(
+    throw new ConvexError(
       "Cannot remove tool: an approved loan is still active and has not been marked returned.",
     );
   }
