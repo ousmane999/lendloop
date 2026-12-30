@@ -18,7 +18,7 @@ export default function ToolsCatalogPage() {
 
       <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
-          Phase 1 — Authentication & Convex Connection Status
+          Authentication & Convex Session Status
         </h2>
         {authLoading || currentUser === undefined ? (
           <p className="mt-3 text-sm text-slate-600">Loading authenticated Convex session...</p>
@@ -38,7 +38,11 @@ export default function ToolsCatalogPage() {
               Name: <strong>{currentUser.name}</strong>
             </p>
             <p>
-              Email: <strong>{currentUser.email || "—"}</strong>
+              Email:{" "}
+              <strong>
+                {currentUser.email ??
+                  "Not present in Clerk JWT (optional — notifications skip email if unset)"}
+              </strong>
             </p>
             <p>
               Role: <strong>{currentUser.role}</strong>
