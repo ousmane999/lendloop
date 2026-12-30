@@ -17,12 +17,17 @@
 /.next/
 /out/
 
+# convex local state (NOTE: convex/_generated is intentionally tracked in Git)
+/.convex/
+
 # production
 /build
 
 # misc
 .DS_Store
 *.pem
+/.idea/
+/.vscode/
 
 # debug
 npm-debug.log*
@@ -30,8 +35,9 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# env files (never commit secrets; keep .env.example tracked)
 .env*
+!.env.example
 
 # vercel
 .vercel
