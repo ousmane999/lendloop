@@ -13,6 +13,7 @@ import { isLoanOverdue, todayUtc, validateLoanDateRange } from "./lib/dates";
 import {
   assertAllowedLoanTransition,
   assertNoApprovedLoanOverlap,
+  assertNoBorrowerPendingOverlap,
   assertNotOwnTool,
   recordAuditLog,
 } from "./lib/rules";
@@ -119,6 +120,7 @@ export const request = mutation({
 
     assertNotOwnTool(tool.ownerId, borrower._id);
     await assertNoApprovedLoanOverlap(ctx, tool._id, args.startDate, args.endDate, { today });
+    await assertNoBorrowerPendingOverlap(ctx, tool._id, borrower._id, args.startDate, args.endDate);
 
     const loanId = await ctx.db.insert("loans", {
       toolId: tool._id,

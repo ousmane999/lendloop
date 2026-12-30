@@ -2,15 +2,22 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { EmptyState, LoadingState } from "@/components/ui/StatusFeedback";
+import { AlertBanner, EmptyState, LoadingState } from "@/components/ui/StatusFeedback";
+import { LoanRequestDialog, type RequestableTool } from "@/features/loans/LoanRequestDialog";
 import { TOOL_CATEGORIES, type ToolCategory } from "../../../../convex/lib/toolConstants";
 import { api } from "../../../../convex/_generated/api";
 
 type CatalogTool = FunctionReturnType<typeof api.tools.list>[number];
 
-function ToolCard({ tool }: { tool: CatalogTool }) {
+function ToolCard({
+  tool,
+  onRequestLoan,
+}: {
+  tool: CatalogTool;
+  onRequestLoan: (target: RequestableTool) => void;
+}) {
   return (
     <li className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
       <div className="flex items-start justify-between gap-2">
@@ -35,27 +42,47 @@ function ToolCard({ tool }: { tool: CatalogTool }) {
 
       <p className="text-sm text-slate-700">{tool.description}</p>
 
-      <p className="mt-auto flex flex-wrap items-center gap-2 text-xs text-slate-600">
-        {tool.isOwnTool ? (
-          <>
-            <span className="font-semibold text-slate-800">Your listing</span>
-            <Link href="/my-listings" className="underline">
-              Manage
-            </Link>
-          </>
-        ) : (
-          <>
-            <span>
-              Lent by <strong className="text-slate-800">{tool.owner.name}</strong>
-            </span>
-            {tool.owner.isTrustedLender ? (
-              <span className="rounded-full bg-sky-100 px-2 py-0.5 font-medium text-sky-800">
-                Trusted Lender
+      <div className="mt-auto space-y-3 pt-1">
+        <p className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+          {tool.isOwnTool ? (
+            <>
+              <span className="font-semibold text-slate-800">Your listing</span>
+              <Link href="/my-listings" className="underline">
+                Manage
+              </Link>
+            </>
+          ) : (
+            <>
+              <span>
+                Lent by <strong className="text-slate-800">{tool.owner.name}</strong>
               </span>
-            ) : null}
-          </>
-        )}
-      </p>
+              {tool.owner.isTrustedLender ? (
+                <span className="rounded-full bg-sky-100 px-2 py-0.5 font-medium text-sky-800">
+                  Trusted Lender
+                </span>
+              ) : null}
+            </>
+          )}
+        </p>
+
+        {!tool.isOwnTool ? (
+          <button
+            type="button"
+            onClick={() =>
+              onRequestLoan({
+                _id: tool._id,
+                name: tool.name,
+                category: tool.category,
+                ownerName: tool.owner.name,
+                isAvailable: tool.isAvailable,
+              })
+            }
+            className="w-full rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
+          >
+            {tool.isAvailable ? "Request loan" : "Request future dates"}
+          </button>
+        ) : null}
+      </div>
     </li>
   );
 }
@@ -67,6 +94,8 @@ export default function ToolsCatalogPage() {
 
   const [category, setCategory] = useState<ToolCategory | "">("");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [selectedTool, setSelectedTool] = useState<RequestableTool | null>(null);
+  const [successToolName, setSuccessToolName] = useState<string | null>(null);
 
   const filtersActive = category !== "" || onlyAvailable;
 
@@ -74,6 +103,7 @@ export default function ToolsCatalogPage() {
     category: category === "" ? undefined : category,
     onlyAvailable: onlyAvailable ? true : undefined,
   });
+  const requestLoan = useMutation(api.loans.request);
 
   function resetFilters() {
     setCategory("");
@@ -85,9 +115,19 @@ export default function ToolsCatalogPage() {
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Neighborhood Tools</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Browse tools shared by your neighbors. Requesting a loan arrives in the next phase.
+          Browse tools shared by your neighbors and request a loan for clear UTC dates.
         </p>
       </div>
+
+      {successToolName ? (
+        <AlertBanner variant="success" onDismiss={() => setSuccessToolName(null)}>
+          Loan request sent for <strong>{successToolName}</strong>.{" "}
+          <Link href="/my-requests" className="font-semibold underline">
+            Track it in My Requests
+          </Link>
+          .
+        </AlertBanner>
+      ) : null}
 
       <form
         aria-label="Filter tools"
@@ -175,11 +215,29 @@ export default function ToolsCatalogPage() {
           </p>
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {tools.map((tool) => (
-              <ToolCard key={tool._id} tool={tool} />
+              <ToolCard
+                key={tool._id}
+                tool={tool}
+                onRequestLoan={(target) => {
+                  setSuccessToolName(null);
+                  setSelectedTool(target);
+                }}
+              />
             ))}
           </ul>
         </>
       )}
+
+      <LoanRequestDialog
+        tool={selectedTool}
+        onClose={() => setSelectedTool(null)}
+        onSubmit={async ({ toolId, startDate, endDate }) => {
+          const requestedName = selectedTool?.name ?? "tool";
+          await requestLoan({ toolId, startDate, endDate });
+          setSelectedTool(null);
+          setSuccessToolName(requestedName);
+        }}
+      />
     </div>
   );
 }

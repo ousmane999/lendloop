@@ -315,7 +315,8 @@ describe("Phase 2B — Business Rules, Dates, Overlaps & Overdue Availability", 
       }),
     ).rejects.toThrow(/Date conflict/i);
 
-    // 3. A non-overlapping request succeeds
+    // 3. Once Charlie's conflicting pending request is declined, a non-overlapping request succeeds
+    await asAlice.mutation(api.loans.decline, { loanId: charlieLoanId });
     const nonOverlappingId = await asCharlie.mutation(api.loans.request, {
       toolId,
       startDate: "2026-12-30",

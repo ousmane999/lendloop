@@ -135,6 +135,35 @@ export async function assertNoApprovedLoanOverlap(
   }
 }
 
+/**
+ * Prevents a single borrower from submitting two overlapping `pending` requests on the same tool.
+ * Different borrowers can still submit competing pending requests (resolved when the owner approves one).
+ */
+export async function assertNoBorrowerPendingOverlap(
+  ctx: DbReadCtx,
+  toolId: Id<"tools">,
+  borrowerId: Id<"users">,
+  startDate: string,
+  endDate: string,
+): Promise<void> {
+  const existingLoans = await ctx.db
+    .query("loans")
+    .withIndex("by_tool", (q) => q.eq("toolId", toolId))
+    .collect();
+
+  for (const loan of existingLoans) {
+    if (loan.borrowerId !== borrowerId || loan.status !== "pending") {
+      continue;
+    }
+
+    if (doDateRangesOverlap(startDate, endDate, loan.startDate, loan.endDate)) {
+      throw new ConvexError(
+        `Duplicate request: you already have a pending request on this tool from ${loan.startDate} to ${loan.endDate}.`,
+      );
+    }
+  }
+}
+
 const ALLOWED_LOAN_TRANSITIONS: Record<
   Doc<"loans">["status"],
   ReadonlyArray<Doc<"loans">["status"]>
