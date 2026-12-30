@@ -1,0 +1,114 @@
+{
+  "id": "lendloopErrorsWf",
+  "name": "LendLoop - Error Reporter",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "err-trigger-1",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const convexBaseUrl = ($env.CONVEX_SITE_URL || 'http://host.docker.internal:3211').replace(/\\/+$/, '');\nconst path = '/api/n8n/errors';\nconst outTimestamp = String(Math.floor(Date.now() / 1000));\n\nconst item = $input.first()?.json || {};\nconst workflowName = item.workflow?.name || 'unknown-n8n-workflow';\nconst executionId = item.execution?.id ? String(item.execution.id) : String(Date.now());\nconst errorMessage =\n  item.execution?.error?.message ||\n  item.workflow?.error?.message ||\n  'Unhandled n8n workflow execution error';\n\nconst outRawBody = JSON.stringify({\n  workflowName,\n  executionId,\n  errorMessage,\n});\n\nreturn [\n  {\n    json: {\n      convexBaseUrl,\n      path,\n      outTimestamp,\n      outRawBody,\n      outCanonical: `${outTimestamp}.POST.${path}.${outRawBody}`,\n    },\n  },\n];"
+      },
+      "id": "err-prep-2",
+      "name": "Build Error Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "binaryData": false,
+        "type": "SHA256",
+        "value": "={{ $json.outCanonical }}",
+        "dataPropertyName": "outSignature",
+        "encoding": "hex"
+      },
+      "id": "err-sign-3",
+      "name": "Sign Error Report",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [700, 300],
+      "credentials": {
+        "crypto": {
+          "id": "lendloopN8nToConvexHmac",
+          "name": "LendLoop n8n -> Convex HMAC"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.convexBaseUrl + $json.path }}",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-ll-timestamp",
+              "value": "={{ $json.outTimestamp }}"
+            },
+            {
+              "name": "x-ll-signature",
+              "value": "={{ $json.outSignature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.outRawBody }}",
+        "options": {}
+      },
+      "id": "err-post-4",
+      "name": "Report Error to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [940, 300]
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Build Error Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Error Payload": {
+      "main": [
+        [
+          {
+            "node": "Sign Error Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign Error Report": {
+      "main": [
+        [
+          {
+            "node": "Report Error to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

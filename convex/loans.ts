@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
+import { enqueueLoanNotification } from "./automation";
 import {
   assertLoanBorrower,
   assertLoanOwner,
@@ -138,6 +139,11 @@ export const request = mutation({
       targetId: String(loanId),
     });
 
+    await enqueueLoanNotification(ctx, {
+      loanId,
+      status: "pending",
+    });
+
     return loanId;
   },
 });
@@ -180,6 +186,11 @@ export const approve = mutation({
       targetId: String(loan._id),
     });
 
+    await enqueueLoanNotification(ctx, {
+      loanId: loan._id,
+      status: "approved",
+    });
+
     return loan._id;
   },
 });
@@ -209,6 +220,11 @@ export const decline = mutation({
       action: "loan.decline",
       targetType: "loan",
       targetId: String(loan._id),
+    });
+
+    await enqueueLoanNotification(ctx, {
+      loanId: loan._id,
+      status: "declined",
     });
 
     return loan._id;
@@ -255,6 +271,11 @@ export const markReturned = mutation({
       at: now,
     });
 
+    await enqueueLoanNotification(ctx, {
+      loanId: loan._id,
+      status: "returned",
+    });
+
     return loan._id;
   },
 });
@@ -284,6 +305,11 @@ export const cancel = mutation({
       action: "loan.cancel",
       targetType: "loan",
       targetId: String(loan._id),
+    });
+
+    await enqueueLoanNotification(ctx, {
+      loanId: loan._id,
+      status: "cancelled",
     });
 
     return loan._id;

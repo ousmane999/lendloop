@@ -1,0 +1,504 @@
+{
+  "id": "lendloopNotifyWf",
+  "name": "LendLoop - Loan Status Notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-notify",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "notify-webhook-1",
+      "name": "Convex Notify Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [180, 320],
+      "webhookId": "lendloop-notify-webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst headers = item.json.headers || {};\nconst givenTimestamp = String(headers['x-ll-timestamp'] || '').trim();\nconst givenSignature = String(headers['x-ll-signature'] || '').trim().toLowerCase();\n\nconst rawBody = item.binary?.data?.data\n  ? Buffer.from(item.binary.data.data, 'base64').toString('utf8')\n  : JSON.stringify(item.json.body || {});\n\nconst nowSeconds = Math.floor(Date.now() / 1000);\nconst tsNum = /^\\d+$/.test(givenTimestamp) ? Number(givenTimestamp) : NaN;\nconst timestampValid = Number.isFinite(tsNum) && Math.abs(nowSeconds - tsNum) <= 300;\n\nconst webhookPath = '/webhook/lendloop-notify';\nconst inCanonical = `${givenTimestamp}.POST.${webhookPath}.${rawBody}`;\n\nlet payload = null;\ntry {\n  payload = JSON.parse(rawBody);\n} catch {\n  payload = null;\n}\n\nreturn [\n  {\n    json: {\n      givenTimestamp,\n      givenSignature,\n      timestampValid,\n      inCanonical,\n      payload,\n    },\n  },\n];"
+      },
+      "id": "notify-extract-2",
+      "name": "Extract Raw Body & Timestamp",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [400, 320]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "binaryData": false,
+        "type": "SHA256",
+        "value": "={{ $json.inCanonical }}",
+        "dataPropertyName": "expectedSignature",
+        "encoding": "hex"
+      },
+      "id": "notify-hmac-3",
+      "name": "Verify Incoming HMAC",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [620, 320],
+      "credentials": {
+        "crypto": {
+          "id": "lendloopConvexToN8nHmac",
+          "name": "LendLoop Convex -> n8n HMAC"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst item = $input.first().json;\nconst expected = String(item.expectedSignature || '').toLowerCase();\nconst given = String(item.givenSignature || '').toLowerCase();\n\nlet hmacMatches = false;\nif (/^[0-9a-f]{64}$/.test(expected) && /^[0-9a-f]{64}$/.test(given)) {\n  hmacMatches = crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(given, 'hex'));\n}\n\nconst isAuthorized = Boolean(item.timestampValid && hmacMatches && item.payload?.eventKey);\n\nreturn [\n  {\n    json: {\n      isAuthorized,\n      payload: item.payload,\n    },\n  },\n];"
+      },
+      "id": "notify-check-4",
+      "name": "Constant-Time Signature Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [840, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-auth-valid",
+              "leftValue": "={{ $json.isAuthorized }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "notify-if-auth-5",
+      "name": "Signature Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1060, 320]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"Unauthorized: invalid or expired HMAC signature\"}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "notify-resp-401-6",
+      "name": "Respond 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [1280, 500]
+    },
+    {
+      "parameters": {
+        "jsCode": "const payload = $input.first().json.payload;\nconst convexBaseUrl = ($env.CONVEX_SITE_URL || 'http://host.docker.internal:3211').replace(/\\/+$/, '');\nconst path = '/api/n8n/events/reserve';\nconst outTimestamp = String(Math.floor(Date.now() / 1000));\nconst outRawBody = JSON.stringify({\n  eventKey: payload.eventKey,\n  type: 'notify',\n  loanId: payload.loanId,\n});\n\nreturn [\n  {\n    json: {\n      payload,\n      convexBaseUrl,\n      path,\n      outTimestamp,\n      outRawBody,\n      outCanonical: `${outTimestamp}.POST.${path}.${outRawBody}`,\n    },\n  },\n];"
+      },
+      "id": "notify-prep-res-7",
+      "name": "Prepare Reserve Call",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1280, 220]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "binaryData": false,
+        "type": "SHA256",
+        "value": "={{ $json.outCanonical }}",
+        "dataPropertyName": "outSignature",
+        "encoding": "hex"
+      },
+      "id": "notify-sign-res-8",
+      "name": "Sign Reserve Call",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [1500, 220],
+      "credentials": {
+        "crypto": {
+          "id": "lendloopN8nToConvexHmac",
+          "name": "LendLoop n8n -> Convex HMAC"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.convexBaseUrl + $json.path }}",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-ll-timestamp",
+              "value": "={{ $json.outTimestamp }}"
+            },
+            {
+              "name": "x-ll-signature",
+              "value": "={{ $json.outSignature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.outRawBody }}",
+        "options": {}
+      },
+      "id": "notify-post-res-9",
+      "name": "POST Reserve in Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [1720, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-should-send",
+              "leftValue": "={{ $json.shouldSend }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "notify-if-send-10",
+      "name": "Lease Acquired?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1940, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-already-sent",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "sent",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "notify-if-sent-11",
+      "name": "Already Sent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2160, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":true,\"duplicate\":true,\"status\":\"sent\"}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "notify-resp-dup-12",
+      "name": "Respond 200 Duplicate Ignored",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [2400, 340]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"Event currently reserved by an in-flight worker\"}",
+        "options": {
+          "responseCode": 409
+        }
+      },
+      "id": "notify-resp-409-13",
+      "name": "Respond 409 Lease Busy",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [2400, 500]
+    },
+    {
+      "parameters": {
+        "jsCode": "const payload = $('Prepare Reserve Call').first().json.payload;\nconst convexBaseUrl = $('Prepare Reserve Call').first().json.convexBaseUrl;\n\nconst recipientName = payload.recipient?.firstName || 'Neighbor';\nconst recipientEmail = payload.recipient?.email || 'no-email-configured';\nconsole.log(\n  `[LendLoop Notify] Simulated email -> To: ${recipientName} <${recipientEmail}> | Tool: ${payload.toolName} | Status: ${payload.status} | Dates: ${payload.startDate}..${payload.endDate} | Key: ${payload.eventKey}`\n);\n\nconst path = '/api/n8n/events/complete';\nconst outTimestamp = String(Math.floor(Date.now() / 1000));\nconst outRawBody = JSON.stringify({\n  eventKey: payload.eventKey,\n  outcome: 'sent',\n});\n\nreturn [\n  {\n    json: {\n      convexBaseUrl,\n      path,\n      outTimestamp,\n      outRawBody,\n      outCanonical: `${outTimestamp}.POST.${path}.${outRawBody}`,\n    },\n  },\n];"
+      },
+      "id": "notify-send-sim-14",
+      "name": "Send Notification & Prepare Confirm",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2160, 120]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "binaryData": false,
+        "type": "SHA256",
+        "value": "={{ $json.outCanonical }}",
+        "dataPropertyName": "outSignature",
+        "encoding": "hex"
+      },
+      "id": "notify-sign-comp-15",
+      "name": "Sign Complete Call",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [2400, 120],
+      "credentials": {
+        "crypto": {
+          "id": "lendloopN8nToConvexHmac",
+          "name": "LendLoop n8n -> Convex HMAC"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.convexBaseUrl + $json.path }}",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-ll-timestamp",
+              "value": "={{ $json.outTimestamp }}"
+            },
+            {
+              "name": "x-ll-signature",
+              "value": "={{ $json.outSignature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.outRawBody }}",
+        "options": {}
+      },
+      "id": "notify-post-comp-16",
+      "name": "POST Confirm Sent in Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [2640, 120]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":true,\"duplicate\":false,\"status\":\"sent\"}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "notify-resp-200-17",
+      "name": "Respond 200 After Sent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [2880, 120]
+    }
+  ],
+  "connections": {
+    "Convex Notify Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Raw Body & Timestamp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Raw Body & Timestamp": {
+      "main": [
+        [
+          {
+            "node": "Verify Incoming HMAC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Incoming HMAC": {
+      "main": [
+        [
+          {
+            "node": "Constant-Time Signature Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Constant-Time Signature Check": {
+      "main": [
+        [
+          {
+            "node": "Signature Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature Valid?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Reserve Call",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Reserve Call": {
+      "main": [
+        [
+          {
+            "node": "Sign Reserve Call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign Reserve Call": {
+      "main": [
+        [
+          {
+            "node": "POST Reserve in Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST Reserve in Convex": {
+      "main": [
+        [
+          {
+            "node": "Lease Acquired?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lease Acquired?": {
+      "main": [
+        [
+          {
+            "node": "Send Notification & Prepare Confirm",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already Sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already Sent?": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 Duplicate Ignored",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 409 Lease Busy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Notification & Prepare Confirm": {
+      "main": [
+        [
+          {
+            "node": "Sign Complete Call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign Complete Call": {
+      "main": [
+        [
+          {
+            "node": "POST Confirm Sent in Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST Confirm Sent in Convex": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 After Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloopErrorsWf"
+  },
+  "active": false
+}

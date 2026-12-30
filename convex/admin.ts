@@ -30,6 +30,16 @@ export interface AdminUserItem {
   activeToolsCount: number;
 }
 
+export interface AdminAutomationIssueItem {
+  _id: Doc<"automationEvents">["_id"];
+  eventKey: string;
+  type: Doc<"automationEvents">["type"];
+  status: Doc<"automationEvents">["status"];
+  attempts: number;
+  lastError: string | null;
+  createdAt: number;
+}
+
 /**
  * Admin moderation: lists all active (non-removed) tool listings across the platform.
  * Never exposes any user's `email` or `clerkId`.
@@ -211,5 +221,34 @@ export const setTrusted = mutation({
       ...targetUser,
       isTrustedLender: args.isTrustedLender,
     });
+  },
+});
+
+/**
+ * Admin observability: lists failed automation events and errors reported by the n8n `errors` workflow.
+ */
+export const listAutomationIssues = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+
+    const events = await ctx.db.query("automationEvents").order("desc").collect();
+    const issues: AdminAutomationIssueItem[] = [];
+
+    for (const ev of events) {
+      if (ev.status === "failed" || ev.type === "error") {
+        issues.push({
+          _id: ev._id,
+          eventKey: ev.eventKey,
+          type: ev.type,
+          status: ev.status,
+          attempts: ev.attempts,
+          lastError: ev.lastError ?? null,
+          createdAt: ev._creationTime,
+        });
+      }
+    }
+
+    return issues;
   },
 });

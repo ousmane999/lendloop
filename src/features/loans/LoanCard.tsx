@@ -19,7 +19,10 @@ function formatAutomationSummary(
   if (summary.status === "failed") {
     return `${typeLabel} failed`;
   }
-  return `${typeLabel} queued`;
+  if (summary.status === "reserved") {
+    return `${typeLabel} in progress`;
+  }
+  return `${typeLabel} pending`;
 }
 
 export function LoanCard({

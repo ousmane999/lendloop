@@ -40,19 +40,21 @@ describe("Phase 5 — Administration, Role Lock & Audit Logs", () => {
       description: "Burr coffee grinder",
     });
 
-    // 1. Unauthenticated visitor fails all 5 admin functions
+    // 1. Unauthenticated visitor fails all 6 admin functions
     await expect(t.query(api.admin.allLoans, {})).rejects.toThrow(/Unauthorized/i);
     await expect(t.query(api.admin.listTools, {})).rejects.toThrow(/Unauthorized/i);
     await expect(t.query(api.admin.listUsers, {})).rejects.toThrow(/Unauthorized/i);
+    await expect(t.query(api.admin.listAutomationIssues, {})).rejects.toThrow(/Unauthorized/i);
     await expect(t.mutation(api.admin.removeTool, { toolId })).rejects.toThrow(/Unauthorized/i);
     await expect(
       t.mutation(api.admin.setTrusted, { userId: aliceId, isTrustedLender: true }),
     ).rejects.toThrow(/Unauthorized/i);
 
-    // 2. Authenticated regular user ('user' role) fails all 5 admin functions
+    // 2. Authenticated regular user ('user' role) fails all 6 admin functions
     await expect(asBob.query(api.admin.allLoans, {})).rejects.toThrow(/Forbidden/i);
     await expect(asBob.query(api.admin.listTools, {})).rejects.toThrow(/Forbidden/i);
     await expect(asBob.query(api.admin.listUsers, {})).rejects.toThrow(/Forbidden/i);
+    await expect(asBob.query(api.admin.listAutomationIssues, {})).rejects.toThrow(/Forbidden/i);
     await expect(asBob.mutation(api.admin.removeTool, { toolId })).rejects.toThrow(/Forbidden/i);
     await expect(
       asBob.mutation(api.admin.setTrusted, { userId: aliceId, isTrustedLender: true }),
@@ -76,6 +78,7 @@ describe("Phase 5 — Administration, Role Lock & Audit Logs", () => {
 
     expect(Object.keys(adminModule).sort()).toEqual([
       "allLoans",
+      "listAutomationIssues",
       "listTools",
       "listUsers",
       "removeTool",

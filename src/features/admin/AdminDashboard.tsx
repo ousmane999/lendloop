@@ -11,7 +11,7 @@ import { ConfirmDialog } from "@/features/tools/ConfirmDialog";
 import { getErrorMessage } from "@/lib/errors";
 import { api } from "../../../convex/_generated/api";
 
-type AdminTab = "loans" | "listings" | "users";
+type AdminTab = "loans" | "listings" | "users" | "automation";
 type LoanFilter = "all" | "overdue" | "approved" | "pending" | "returned";
 type Banner = { kind: "success" | "error"; message: string } | null;
 
@@ -83,6 +83,7 @@ export function AdminDashboard() {
   const allLoans = useQuery(api.admin.allLoans);
   const allTools = useQuery(api.admin.listTools);
   const allUsers = useQuery(api.admin.listUsers);
+  const automationIssues = useQuery(api.admin.listAutomationIssues);
 
   const adminRemoveTool = useMutation(api.admin.removeTool);
   const adminSetTrusted = useMutation(api.admin.setTrusted);
@@ -177,6 +178,25 @@ export function AdminDashboard() {
           }`}
         >
           Trusted Lenders {allUsers ? `(${allUsers.length})` : ""}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "automation"}
+          onClick={() => setActiveTab("automation")}
+          className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+            activeTab === "automation"
+              ? "bg-slate-900 text-white"
+              : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+          }`}
+        >
+          Automation & Errors {automationIssues ? `(${automationIssues.length})` : ""}
+          {automationIssues && automationIssues.length > 0 ? (
+            <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white">
+              {automationIssues.length}
+            </span>
+          ) : null}
         </button>
       </div>
 
@@ -363,6 +383,43 @@ export function AdminDashboard() {
                   </li>
                 );
               })}
+            </ul>
+          )}
+        </section>
+      ) : null}
+
+      {activeTab === "automation" ? (
+        <section aria-label="Automation health and n8n errors" className="space-y-4">
+          {automationIssues === undefined ? (
+            <LoadingState label="Loading automation status..." />
+          ) : automationIssues.length === 0 ? (
+            <EmptyState
+              title="No automation errors recorded"
+              description="Failed webhook deliveries and errors reported by the n8n error workflow will appear here."
+            />
+          ) : (
+            <ul className="space-y-3">
+              {automationIssues.map((issue) => (
+                <li
+                  key={issue._id}
+                  className="rounded-xl border border-red-200 bg-white p-4 shadow-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-semibold text-slate-900">
+                      {issue.eventKey}
+                    </span>
+                    <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">
+                      {issue.type.toUpperCase()} · {issue.status} (attempts: {issue.attempts})
+                    </span>
+                  </div>
+                  <p className="mt-2 text-sm text-red-800">
+                    {issue.lastError ?? "No error details recorded."}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Recorded at {new Date(issue.createdAt).toISOString()}
+                  </p>
+                </li>
+              ))}
             </ul>
           )}
         </section>

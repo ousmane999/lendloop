@@ -36,6 +36,7 @@ export const automationEventTypeValidator = v.union(
 );
 
 export const automationEventStatusValidator = v.union(
+  v.literal("pending"),
   v.literal("reserved"),
   v.literal("sent"),
   v.literal("failed"),
@@ -88,6 +89,7 @@ export default defineSchema({
     type: automationEventTypeValidator,
     status: automationEventStatusValidator,
     attempts: v.number(),
+    reservedAt: v.optional(v.number()),
     lastError: v.optional(v.string()),
     sentAt: v.optional(v.number()),
   })

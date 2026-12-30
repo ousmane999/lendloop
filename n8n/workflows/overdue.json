@@ -1,0 +1,310 @@
+{
+  "id": "lendloopOverdueWf",
+  "name": "LendLoop - Daily Overdue Reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "overdue-cron-1",
+      "name": "Daily 08:00 UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [180, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const convexBaseUrl = ($env.CONVEX_SITE_URL || 'http://host.docker.internal:3211').replace(/\\/+$/, '');\nconst path = '/api/n8n/loans/overdue';\nconst outTimestamp = String(Math.floor(Date.now() / 1000));\n\nreturn [\n  {\n    json: {\n      convexBaseUrl,\n      path,\n      outTimestamp,\n      outCanonical: `${outTimestamp}.GET.${path}.`,\n    },\n  },\n];"
+      },
+      "id": "overdue-prep-get-2",
+      "name": "Prepare Overdue Fetch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [400, 300]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "binaryData": false,
+        "type": "SHA256",
+        "value": "={{ $json.outCanonical }}",
+        "dataPropertyName": "outSignature",
+        "encoding": "hex"
+      },
+      "id": "overdue-sign-get-3",
+      "name": "Sign Overdue Fetch",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [620, 300],
+      "credentials": {
+        "crypto": {
+          "id": "lendloopN8nToConvexHmac",
+          "name": "LendLoop n8n -> Convex HMAC"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.convexBaseUrl + $json.path }}",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-ll-timestamp",
+              "value": "={{ $json.outTimestamp }}"
+            },
+            {
+              "name": "x-ll-signature",
+              "value": "={{ $json.outSignature }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "overdue-get-4",
+      "name": "GET Overdue Loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [840, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const convexBaseUrl = ($env.CONVEX_SITE_URL || 'http://host.docker.internal:3211').replace(/\\/+$/, '');\nconst response = $input.first()?.json || {};\nconst loans = Array.isArray(response.loans) ? response.loans : [];\n\nif (loans.length === 0) {\n  return [];\n}\n\nconst path = '/api/n8n/events/reserve';\nconst outTimestamp = String(Math.floor(Date.now() / 1000));\n\nreturn loans.map((loan) => {\n  const outRawBody = JSON.stringify({\n    eventKey: loan.eventKey,\n    type: 'reminder',\n    loanId: loan.loanId,\n  });\n  return {\n    json: {\n      loan,\n      convexBaseUrl,\n      path,\n      outTimestamp,\n      outRawBody,\n      outCanonical: `${outTimestamp}.POST.${path}.${outRawBody}`,\n    },\n  };\n});"
+      },
+      "id": "overdue-expand-5",
+      "name": "Expand Overdue Reminders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1060, 300]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "binaryData": false,
+        "type": "SHA256",
+        "value": "={{ $json.outCanonical }}",
+        "dataPropertyName": "outSignature",
+        "encoding": "hex"
+      },
+      "id": "overdue-sign-res-6",
+      "name": "Sign Reminder Reserve",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [1280, 300],
+      "credentials": {
+        "crypto": {
+          "id": "lendloopN8nToConvexHmac",
+          "name": "LendLoop n8n -> Convex HMAC"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.convexBaseUrl + $json.path }}",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-ll-timestamp",
+              "value": "={{ $json.outTimestamp }}"
+            },
+            {
+              "name": "x-ll-signature",
+              "value": "={{ $json.outSignature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.outRawBody }}",
+        "options": {}
+      },
+      "id": "overdue-post-res-7",
+      "name": "POST Reserve Reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [1500, 300],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Process every overdue reminder independently so one failure NEVER blocks the remaining loans.\nconst reserveItems = $input.all();\nconst sourceItems = $('Expand Overdue Reminders').all();\nconst convexBaseUrl = ($env.CONVEX_SITE_URL || 'http://host.docker.internal:3211').replace(/\\/+$/, '');\n\nconst results = [];\n\nfor (let i = 0; i < reserveItems.length; i++) {\n  const resJson = reserveItems[i]?.json || {};\n  const loan = sourceItems[i]?.json?.loan;\n  if (!loan) continue;\n\n  // 1. If the reserve HTTP request itself failed for this single item, report it to /api/n8n/errors without stopping others\n  if (resJson.error) {\n    const errPath = '/api/n8n/errors';\n    const ts = String(Math.floor(Date.now() / 1000));\n    const errMsg = typeof resJson.error === 'string' ? resJson.error : (resJson.error.message || 'Failed to reserve overdue reminder');\n    const raw = JSON.stringify({\n      workflowName: 'LendLoop - Daily Overdue Reminders',\n      executionId: `${$execution.id}-item-${i}`,\n      errorMessage: `Loan ${loan.loanId}: ${errMsg}`,\n      loanId: loan.loanId,\n    });\n    results.push({\n      json: {\n        convexBaseUrl,\n        path: errPath,\n        outTimestamp: ts,\n        outRawBody: raw,\n        outCanonical: `${ts}.POST.${errPath}.${raw}`,\n      },\n    });\n    continue;\n  }\n\n  // 2. Duplicate / already sent today -> skip silently (idempotent)\n  if (!resJson.shouldSend) {\n    continue;\n  }\n\n  // 3. Lease acquired -> try sending the reminder; catch per-item failures and record `failed` in Convex\n  const completePath = '/api/n8n/events/complete';\n  const ts = String(Math.floor(Date.now() / 1000));\n  let outRawBody;\n\n  try {\n    const firstName = loan.recipient?.firstName || 'Neighbor';\n    const email = loan.recipient?.email || 'no-email-configured';\n    console.log(\n      `[LendLoop Overdue] Simulated reminder -> To: ${firstName} <${email}> | Tool: ${loan.toolName} | Due: ${loan.endDate} | Key: ${loan.eventKey}`\n    );\n    outRawBody = JSON.stringify({\n      eventKey: loan.eventKey,\n      outcome: 'sent',\n    });\n  } catch (err) {\n    const message = err instanceof Error ? err.message : String(err);\n    console.error(`[LendLoop Overdue] Item failure on ${loan.eventKey}: ${message}`);\n    outRawBody = JSON.stringify({\n      eventKey: loan.eventKey,\n      outcome: 'failed',\n      error: message,\n    });\n  }\n\n  results.push({\n    json: {\n      convexBaseUrl,\n      path: completePath,\n      outTimestamp: ts,\n      outRawBody,\n      outCanonical: `${ts}.POST.${completePath}.${outRawBody}`,\n    },\n  });\n}\n\nreturn results;"
+      },
+      "id": "overdue-send-isolated-8",
+      "name": "Send Reminders (Isolated Per Loan)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1720, 300]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "binaryData": false,
+        "type": "SHA256",
+        "value": "={{ $json.outCanonical }}",
+        "dataPropertyName": "outSignature",
+        "encoding": "hex"
+      },
+      "id": "overdue-sign-comp-9",
+      "name": "Sign Reminder Status Write",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [1940, 300],
+      "credentials": {
+        "crypto": {
+          "id": "lendloopN8nToConvexHmac",
+          "name": "LendLoop n8n -> Convex HMAC"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.convexBaseUrl + $json.path }}",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-ll-timestamp",
+              "value": "={{ $json.outTimestamp }}"
+            },
+            {
+              "name": "x-ll-signature",
+              "value": "={{ $json.outSignature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.outRawBody }}",
+        "options": {}
+      },
+      "id": "overdue-post-comp-10",
+      "name": "POST Reminder Status to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [2160, 300],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Daily 08:00 UTC": {
+      "main": [
+        [
+          {
+            "node": "Prepare Overdue Fetch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Overdue Fetch": {
+      "main": [
+        [
+          {
+            "node": "Sign Overdue Fetch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign Overdue Fetch": {
+      "main": [
+        [
+          {
+            "node": "GET Overdue Loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET Overdue Loans": {
+      "main": [
+        [
+          {
+            "node": "Expand Overdue Reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expand Overdue Reminders": {
+      "main": [
+        [
+          {
+            "node": "Sign Reminder Reserve",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign Reminder Reserve": {
+      "main": [
+        [
+          {
+            "node": "POST Reserve Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST Reserve Reminder": {
+      "main": [
+        [
+          {
+            "node": "Send Reminders (Isolated Per Loan)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Reminders (Isolated Per Loan)": {
+      "main": [
+        [
+          {
+            "node": "Sign Reminder Status Write",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign Reminder Status Write": {
+      "main": [
+        [
+          {
+            "node": "POST Reminder Status to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloopErrorsWf"
+  },
+  "active": false
+}
