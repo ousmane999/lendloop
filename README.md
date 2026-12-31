@@ -133,7 +133,7 @@ npm ci
    npx convex env set CONVEX_TO_N8N_SECRET "$(openssl rand -hex 32)"
    npx convex env set N8N_TO_CONVEX_SECRET "$(openssl rand -hex 32)"
    ```
-   _(Keep the two generated HMAC secrets handy to paste into n8n's encrypted credentials in Step 5. Note: if using **Convex Cloud** instead of local Convex, Convex Cloud cannot reach `127.0.0.1` directly—use an HTTPS tunnel such as Cloudflare Tunnel / ngrok for `N8N_WEBHOOK_URL`, or use n8n Cloud.)_
+   _(To retrieve the two generated HMAC secrets locally before pasting them into n8n's encrypted credentials in Step 5, run `npx convex env get CONVEX_TO_N8N_SECRET` and `npx convex env get N8N_TO_CONVEX_SECRET` in your own terminal—**never share or commit these values**. Note: if using **Convex Cloud** instead of local Convex, Convex Cloud cannot reach `127.0.0.1` directly—use an HTTPS tunnel such as Cloudflare Tunnel / ngrok for `N8N_WEBHOOK_URL`, or use n8n Cloud.)_
 3. Start the Convex dev watcher in Terminal 1:
    ```bash
    npx convex dev
@@ -174,7 +174,7 @@ npm ci
 
 ## 6. Security & Data Minimization Highlights
 
-- **Server-enforced authorization:** Every Convex query and mutation validates arguments, authenticates the caller via `ctx.auth.getUserIdentity()`, and verifies resource ownership or `admin` role in Convex (`convex/lib/auth.ts`). UI controls only hide buttons for convenience.
+- **Server-enforced authorization:** Every Convex query and mutation—except `tools.listPublic`, which is intentionally public and strictly limited to `{ _id, name, category }`—validates arguments, authenticates the caller via `ctx.auth.getUserIdentity()`, and verifies resource ownership or `admin` role in Convex (`convex/lib/auth.ts`). UI controls only hide buttons for convenience.
 - **Bidirectional HMAC-SHA256 & replay protection:** Requests in both directions carry `x-ll-timestamp` and `x-ll-signature` over `timestamp.METHOD.path.rawBody`, verified in constant time with a strict ±5-minute window and distinct directional secrets.
 - **Task-runner secret isolation:** `n8n/docker-compose.yml` pins `docker.n8n.io/n8nio/n8n:3.7.6`, sets `N8N_BLOCK_ENV_ACCESS_IN_NODE=true`, and restricts built-in modules to `crypto`, preventing `Code` nodes from reading `N8N_ENCRYPTION_KEY`.
 - **Idempotent leases & retries:** Loan events start as `pending` in Convex, transition to `reserved` (5-minute expiring lease) when claimed by n8n, and finalize as `sent` or `failed`. Replaying any webhook or running the overdue schedule multiple times on the same day never produces duplicate notifications.

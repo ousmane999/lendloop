@@ -2,7 +2,7 @@
 
 ## 1. Defense-in-Depth Authorization
 
-Client-side route guards (`src/proxy.ts`) and conditional buttons exist purely for UX. **Every Convex query and mutation enforces authorization independently** following the same four-step order:
+Client-side route guards (`src/proxy.ts`) and conditional buttons exist purely for UX. **Every Convex query and mutation—except `tools.listPublic`, which is intentionally public and strictly limited to `{ _id, name, category }`—enforces authentication and authorization independently** following the same four-step order:
 
 1. **Validate arguments:** strict Convex runtime validators (`v.*`) plus bounded string length checks (`validateBoundedText` in `convex/lib/rules.ts`).
 2. **Authenticate caller:** extract verified Clerk JWT identity via `ctx.auth.getUserIdentity()` (`requireIdentity` / `requireCurrentUser` in `convex/lib/auth.ts`). Caller identity, role, and `ownerId`/`borrowerId` **never** come from client arguments.

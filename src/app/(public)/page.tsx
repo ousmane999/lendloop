@@ -63,7 +63,7 @@ export default function PublicHomePage() {
                   type="button"
                   className="rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
                 >
-                  Sign in to borrow or list tools
+                  Sign in to lend or borrow
                 </button>
               </SignInButton>
             </Show>
